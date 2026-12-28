@@ -99,6 +99,22 @@ Deno.serve(async (req) => {
     }
 
     if (r.status === "confirmado") return json({ status: "confirmado" });
+
+    // Client went back to fix the booking: cancel the pending charge and free the slot.
+    // If the Pix was already paid, confirm instead of cancelling.
+    if (input.acao === "cancelar") {
+      if (r.status !== "reservado") return json({ status: r.status });
+      if (r.mp_payment_id) {
+        const p = await mp(`/v1/payments/${r.mp_payment_id}`);
+        if (p.status === "approved") { await syncPayment(p.id); return json({ status: "confirmado" }); }
+        if (p.status === "pending" || p.status === "in_process") {
+          await mp(`/v1/payments/${r.mp_payment_id}`, { method: "PUT", body: JSON.stringify({ status: "cancelled" }) });
+        }
+      }
+      await rpc("integ_cancelar", { p_secret: "", p_codigo: codigo });
+      return json({ status: "cancelado" });
+    }
+
     if (r.status !== "reservado") return json({ erro: "Essa reserva não está mais ativa. Faça uma nova reserva." }, 409);
     const expira = new Date(r.expira_em);
     if (expira.getTime() - Date.now() < 31 * 60e3) return json({ erro: "O prazo dessa reserva acabou. Faça uma nova reserva." }, 409);

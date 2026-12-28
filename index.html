@@ -126,6 +126,8 @@ function render() {
       <p class="ok" style="margin:14px 0 0" role="status">⏳ Assim que o Pix cair, esta tela confirma sozinha. Não precisa mandar comprovante.</p>
     </div>
     <div style="margin-top:14px"><button class="btn block ghost" id="bCheck">Já paguei</button></div>` : ''}
+
+    <div style="margin-top:14px"><button class="btn block ghost" id="bBack">← Voltar e corrigir a reserva</button></div>
     <p class="note">Sem o Pix, o horário é liberado em ${+P.expira_horas || 2}h.</p>`;
     if (c) m.dataset.code = c.qr_code || '';
   }
@@ -157,6 +159,8 @@ function render() {
       <button class="btn block" data-copy="1">Copiar código Pix</button>
     </div>
     <div style="margin-top:14px"><button class="btn block" data-go="4">Já fiz o Pix → enviar comprovante</button></div>` : ''}
+
+    <div style="margin-top:14px"><button class="btn block ghost" id="bBack">← Voltar e corrigir a reserva</button></div>
     <p class="note">Sem o Pix, o horário é liberado em ${+P.expira_horas || 2}h.</p>`;
   }
   if (S.step === 4) {
@@ -214,6 +218,27 @@ async function reservar(e) {
   S.res = { codigo: data.codigo, valor_reserva: data.valor_reserva }; S.sent = false; save(); go(3);
 }
 
+// Back from the payment screen: cancels the Pix and frees the slot, keeping what
+// the client typed so she can fix the service, date or details.
+async function voltar(t) {
+  if (!confirm('Voltar e corrigir? O Pix desta reserva será cancelado e o horário fica livre de novo.')) return;
+  t.disabled = true; t.textContent = 'Cancelando o Pix…'; stopPoll();
+  let st = null;
+  try {
+    const r = await fetch(SF.PIX_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ acao: 'cancelar', codigo: S.res.codigo, whatsapp: S.whats }) });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) st = j.status;
+  } catch {}
+  if (!st) { // Automatic Pix unavailable: cancel directly (only works without a Mercado Pago charge).
+    const { data } = await sb.rpc('public_cancelar', { p_codigo: S.res.codigo, p_whatsapp: S.whats });
+    if (data) st = 'cancelado';
+  }
+  if (st === 'confirmado') { S.paid = true; save(); toast('Seu Pix já tinha sido pago: o horário está confirmado.'); go(6); return; }
+  if (!st) { t.disabled = false; t.textContent = '← Voltar e corrigir a reserva'; if (!S.manual && S.charge) startPoll(); toast('Não consegui cancelar agora. Tente de novo em instantes.'); return; }
+  clear(); Object.assign(S, { res: null, sent: false, pay: false, fails: 0, charge: null, paid: false, manual: false, file: null, hora: null, slots: {} });
+  toast('Pix cancelado. Corrija o que precisar e reserve de novo.');
+  go(0);
+}
 let poll;
 const stopPoll = () => { clearInterval(poll); poll = null; };
 async function criarPix() {
@@ -253,7 +278,7 @@ async function enviar() {
 }
 
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-svc],[data-day],[data-hora],[data-go],[data-copy],#bUp,#bPay,#bCheck,#novo'); if (!t) return;
+  const t = e.target.closest('[data-svc],[data-day],[data-hora],[data-go],[data-copy],#bUp,#bPay,#bCheck,#bBack,#novo'); if (!t) return;
   if (t.dataset.svc) { S.svc = S.perfil.servicos.find(s => s.id === t.dataset.svc); S.hora = null; go(1); loadSlots(); return; }
   if (t.dataset.day) { S.day = t.dataset.day; S.hora = null; render(); return; }
   if (t.dataset.hora) { S.hora = t.dataset.hora; render(); return; }
@@ -262,6 +287,7 @@ document.addEventListener('click', async e => {
   if (t.id === 'bUp') { enviar(); return; }
   if (t.id === 'bPay') { if (S.manual) { S.pay = true; save(); render(); setTimeout(() => document.querySelector('.qr')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); } else criarPix(); return; }
   if (t.id === 'bCheck') { t.disabled = true; t.textContent = 'Conferindo…'; const ok = await checar(); if (!ok) { t.disabled = false; t.textContent = 'Já paguei'; toast('Ainda não chegou. Pode levar até 1 minuto, a tela confirma sozinha.'); } return; }
+  if (t.id === 'bBack') { voltar(t); return; }
   if (t.id === 'novo') { clear(); Object.assign(S, { step: 0, svc: null, day: null, hora: null, res: null, sent: false, pay: false, fails: 0, charge: null, paid: false, manual: false, file: null, slots: {} }); stopPoll(); render(); }
 });
 document.addEventListener('change', e => {
