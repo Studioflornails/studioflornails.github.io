@@ -6,7 +6,8 @@
 
 const SB_URL = Deno.env.get("SUPABASE_URL")!;
 const SB_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const MP_TOKEN = () => Deno.env.get("MP_ACCESS_TOKEN") || "";
+// Trim: a token pasted with spaces or line breaks is sent as an empty value.
+const MP_TOKEN = () => (Deno.env.get("MP_ACCESS_TOKEN") || "").replace(/^Bearer\s+/i, "").replace(/\s+/g, "");
 const MP = "https://api.mercadopago.com";
 
 const CORS = {
