@@ -48,12 +48,16 @@ async function syncPayment(paymentId: string | number) {
   return { status: p.status as string, resultado };
 }
 
-type Reserva = { codigo: string; status: string; valor_reserva: number; mp_payment_id: string | null; expira_em: string; servico: string; studio: string };
+type Reserva = { codigo: string; status: string; valor_reserva: number; mp_payment_id: string | null; expira_em: string; servico: string; studio: string; taxa_pct?: number };
+// Amount to charge so that, after Mercado Pago's fee, the owner receives the full deposit.
+// Rounded up to whole reais: deposit R$ 60 -> Pix R$ 61.
+const bruto = (r: Reserva) => { const t = Number(r.taxa_pct || 0) / 100; const v = Number(r.valor_reserva); return t > 0 ? Math.ceil(v / (1 - t) - 1e-9) : v; }; // whole reais, rounded up
 const mpDate = (d: Date) => new Date(d.getTime() - 3 * 3600e3).toISOString().replace("Z", "-03:00");
 
 function charge(p: any, r: Reserva) {
   const t = p.point_of_interaction?.transaction_data || {};
-  return { status: "reservado", qr_code: t.qr_code, qr_code_base64: t.qr_code_base64, valor: Number(p.transaction_amount), expira_em: r.expira_em };
+  const valor = Number(p.transaction_amount), sinal = Number(r.valor_reserva);
+  return { status: "reservado", qr_code: t.qr_code, qr_code_base64: t.qr_code_base64, valor, sinal, taxa: Math.max(0, Math.round((valor - sinal) * 100) / 100), expira_em: r.expira_em };
 }
 
 async function webhook(req: Request, url: URL) {
@@ -128,7 +132,7 @@ Deno.serve(async (req) => {
       method: "POST",
       headers: { "X-Idempotency-Key": `${codigo}-${r.mp_payment_id || "1"}` },
       body: JSON.stringify({
-        transaction_amount: Number(r.valor_reserva),
+        transaction_amount: bruto(r),
         description: `Sinal ${r.servico} - ${r.studio} (${codigo})`.slice(0, 120),
         payment_method_id: "pix",
         external_reference: codigo,

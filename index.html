@@ -119,6 +119,7 @@ function render() {
     ${c ? `<div class="card" style="text-align:center;margin-top:12px">
       <p class="sub">Pix do sinal</p>
       <div class="arch" style="border:0;padding:6px 0 0"><div class="big">${brl(c.valor)}</div></div>
+      ${+c.taxa > 0 ? `<p class="note" style="margin:2px 0 0">Sinal ${brl(c.sinal)} + taxa do Pix ${brl(c.taxa)}</p>` : ''}
       <div class="qr" aria-label="QR Code do Pix">${c.qr_code_base64 ? `<img alt="QR Code do Pix" src="data:image/png;base64,${esc(c.qr_code_base64)}">` : ''}</div>
       <p class="note">No app do banco: Pix → Ler QR Code, ou use o Copia e Cola:</p>
       <div class="code" id="code">${esc(c.qr_code || '')}</div>
